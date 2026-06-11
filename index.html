@@ -1,0 +1,1639 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SAM2 Farm Intelligence Dashboard</title>
+  <meta name="description" content="Interactive aerial plant segmentation dashboard powered by SAM2. Explore, filter, and analyze individual plant data across the entire farm mosaic." />
+
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ═══════════════════════════════════════════════════════════
+       DESIGN TOKENS
+    ═══════════════════════════════════════════════════════════ */
+    :root {
+      /* Backgrounds */
+      --bg-0:   #070b10;
+      --bg-1:   #0d1117;
+      --bg-2:   #161b22;
+      --bg-3:   #1c2535;
+      --bg-4:   #243040;
+
+      /* Borders */
+      --border:   rgba(255,255,255,0.07);
+      --border-h: rgba(255,255,255,0.14);
+
+      /* Brand accents */
+      --green:     #4ade80;
+      --green-d:   #22c55e;
+      --green-g:   rgba(74,222,128,0.12);
+      --green-b:   rgba(74,222,128,0.25);
+      --cyan:      #22d3ee;
+      --cyan-g:    rgba(34,211,238,0.12);
+      --amber:     #fbbf24;
+      --amber-g:   rgba(251,191,36,0.12);
+      --amber-b:   rgba(251,191,36,0.25);
+      --blue:      #60a5fa;
+      --blue-g:    rgba(96,165,250,0.12);
+      --blue-b:    rgba(96,165,250,0.25);
+      --orange:    #f97316;
+      --red:       #f87171;
+
+      /* Text */
+      --text:   #e2e8f0;
+      --text-2: #94a3b8;
+      --text-3: #475569;
+
+      /* Typography */
+      --font: 'Space Grotesk', system-ui, sans-serif;
+      --mono: 'JetBrains Mono', 'Fira Code', monospace;
+
+      /* Misc */
+      --r:    8px;
+      --r-lg: 12px;
+      --shadow: 0 4px 24px rgba(0,0,0,0.5);
+      --t:    0.18s ease;
+
+      /* Layout */
+      --sidebar-w: 295px;
+      --panel-w:   310px;
+      --nav-h:     52px;
+    }
+
+    /* ═══════════════════════════════════════════════════════════
+       RESET
+    ═══════════════════════════════════════════════════════════ */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; }
+    body {
+      font-family: var(--font);
+      font-size: 13px;
+      background: var(--bg-0);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    button, input, select { font-family: var(--font); }
+
+    /* ═══════════════════════════════════════════════════════════
+       SCROLLBAR
+    ═══════════════════════════════════════════════════════════ */
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--bg-4); border-radius: 2px; }
+
+    /* ═══════════════════════════════════════════════════════════
+       LAYOUT SHELL
+    ═══════════════════════════════════════════════════════════ */
+    #app { display: flex; flex-direction: column; height: 100vh; }
+
+    /* ── Navbar ─────────────────────────────────────────────── */
+    #navbar {
+      height: var(--nav-h);
+      flex-shrink: 0;
+      background: var(--bg-1);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 16px;
+      gap: 14px;
+      z-index: 1000;
+    }
+
+    .nav-logo { font-size: 22px; line-height: 1; }
+    .nav-title {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+    }
+    .nav-title em { color: var(--green); font-style: normal; }
+
+    .nav-sep {
+      width: 1px; height: 20px;
+      background: var(--border);
+    }
+
+    .badge {
+      padding: 3px 9px;
+      border-radius: 20px;
+      font-size: 11px;
+      font-weight: 600;
+      font-family: var(--mono);
+      letter-spacing: 0.02em;
+    }
+    .badge-green  { background: var(--green-g);  color: var(--green);  border: 1px solid var(--green-b); }
+    .badge-blue   { background: var(--blue-g);   color: var(--blue);   border: 1px solid var(--blue-b); }
+    .badge-amber  { background: var(--amber-g);  color: var(--amber);  border: 1px solid var(--amber-b); }
+    .badge-cyan   { background: var(--cyan-g);   color: var(--cyan);   border: 1px solid rgba(34,211,238,0.25); }
+
+    #nav-hint {
+      margin-left: auto;
+      font-size: 11px;
+      color: var(--text-3);
+    }
+
+    /* ── Main row ───────────────────────────────────────────── */
+    #main {
+      flex: 1;
+      display: flex;
+      overflow: hidden;
+    }
+
+    /* ── Sidebar ────────────────────────────────────────────── */
+    #sidebar {
+      width: var(--sidebar-w);
+      flex-shrink: 0;
+      background: var(--bg-1);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    #sidebar-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* ── Map container ──────────────────────────────────────── */
+    #map-wrap {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+      background: var(--bg-0);
+    }
+
+    /* ═══════════════════════════════════════════════════════════
+       CARD
+    ═══════════════════════════════════════════════════════════ */
+    .card {
+      background: var(--bg-2);
+      border: 1px solid var(--border);
+      border-radius: var(--r-lg);
+      overflow: hidden;
+    }
+
+    .card-hd {
+      padding: 9px 11px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: var(--text-3);
+    }
+
+    /* Card overflow must be visible so stat grid rows
+       aren't clipped by border-radius overflow:hidden  */
+    .card { overflow: visible; }
+    .card-bd { padding: 9px; }
+
+    /* ═══════════════════════════════════════════════════════════
+       STAT GRID
+    ═══════════════════════════════════════════════════════════ */
+    .stat-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+    }
+
+    .stat-cell {
+      background: var(--bg-3);
+      border: 1px solid var(--border);
+      border-radius: var(--r);
+      padding: 7px 8px;
+    }
+
+    .stat-val {
+      font-family: var(--mono);
+      font-size: 15px;
+      font-weight: 500;
+      line-height: 1;
+      margin-bottom: 3px;
+    }
+
+    .stat-lbl {
+      font-size: 8.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-3);
+    }
+
+    /* ═══════════════════════════════════════════════════════════
+       FILTER CONTROLS
+    ═══════════════════════════════════════════════════════════ */
+    .fl-label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 7px;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-2);
+    }
+    .fl-val {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--green);
+    }
+
+    /* Dual range slider */
+    .range-wrap {
+      position: relative;
+      height: 20px;
+      margin: 4px 0 8px;
+    }
+
+    .range-track {
+      position: absolute;
+      top: 50%;
+      left: 0;
+      right: 0;
+      height: 4px;
+      background: var(--bg-4);
+      border-radius: 2px;
+      transform: translateY(-50%);
+    }
+
+    .range-fill {
+      position: absolute;
+      height: 4px;
+      background: linear-gradient(90deg, var(--green-d), var(--green));
+      border-radius: 2px;
+      pointer-events: none;
+      top: 50%;
+      transform: translateY(-50%);
+    }
+
+    .range-wrap input[type=range] {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 100%;
+      height: 4px;
+      background: transparent;
+      -webkit-appearance: none;
+      appearance: none;
+      outline: none;
+      pointer-events: none;
+    }
+
+    .range-wrap input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      pointer-events: all;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--green);
+      border: 2px solid var(--bg-1);
+      box-shadow: 0 0 0 2px rgba(74,222,128,0.3);
+      cursor: grab;
+      transition: transform var(--t), box-shadow var(--t);
+    }
+    .range-wrap input[type=range]::-webkit-slider-thumb:active {
+      cursor: grabbing;
+      transform: scale(1.18);
+      box-shadow: 0 0 0 4px rgba(74,222,128,0.3);
+    }
+
+    /* Chips */
+    .chip-row { display: flex; gap: 4px; flex-wrap: nowrap; }
+    .chip {
+      padding: 3px 8px;
+      border-radius: 20px;
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--bg-3);
+      color: var(--text-3);
+      transition: all var(--t);
+      user-select: none;
+      white-space: nowrap;
+    }
+    .chip:hover { border-color: var(--border-h); color: var(--text-2); }
+    .chip.active-all    { background: var(--green-g);  color: var(--green);  border-color: var(--green-b); }
+    .chip.active-small  { background: var(--blue-g);   color: var(--blue);   border-color: var(--blue-b); }
+    .chip.active-medium { background: var(--green-g);  color: var(--green);  border-color: var(--green-b); }
+    .chip.active-large  { background: var(--amber-g);  color: var(--amber);  border-color: var(--amber-b); }
+
+    /* Search */
+    .search-inp {
+      width: 100%;
+      padding: 8px 10px;
+      background: var(--bg-3);
+      border: 1px solid var(--border);
+      border-radius: var(--r);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 12px;
+      outline: none;
+      transition: border-color var(--t), box-shadow var(--t);
+    }
+    .search-inp:focus {
+      border-color: rgba(74,222,128,0.45);
+      box-shadow: 0 0 0 3px rgba(74,222,128,0.07);
+    }
+    .search-inp::placeholder { color: var(--text-3); }
+
+    /* Select */
+    .filter-sel {
+      width: 100%;
+      padding: 7px 10px;
+      background: var(--bg-3);
+      border: 1px solid var(--border);
+      border-radius: var(--r);
+      color: var(--text);
+      font-family: var(--mono);
+      font-size: 11px;
+      outline: none;
+      cursor: pointer;
+      transition: border-color var(--t);
+    }
+    .filter-sel:focus { border-color: rgba(74,222,128,0.45); }
+
+    /* Toggle switch */
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 0;
+    }
+    .toggle-lbl { font-size: 12px; color: var(--text-2); }
+
+    .toggle { position: relative; width: 34px; height: 18px; }
+    .toggle input { opacity: 0; width: 0; height: 0; }
+    .toggle-tk {
+      position: absolute;
+      inset: 0;
+      background: var(--bg-4);
+      border-radius: 9px;
+      cursor: pointer;
+      transition: background var(--t);
+    }
+    .toggle-tk::after {
+      content: '';
+      position: absolute;
+      width: 12px; height: 12px;
+      left: 3px; top: 3px;
+      background: var(--text-3);
+      border-radius: 50%;
+      transition: transform var(--t), background var(--t);
+    }
+    .toggle input:checked + .toggle-tk { background: var(--green-d); }
+    .toggle input:checked + .toggle-tk::after {
+      transform: translateX(16px);
+      background: #fff;
+    }
+
+    /* ═══════════════════════════════════════════════════════════
+       LEGEND
+    ═══════════════════════════════════════════════════════════ */
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 3px 0;
+      font-size: 11px;
+      color: var(--text-2);
+    }
+    .leg-swatch {
+      width: 24px; height: 12px;
+      border-radius: 3px;
+      flex-shrink: 0;
+    }
+    .leg-dot {
+      width: 9px; height: 9px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    /* ═══════════════════════════════════════════════════════════
+       DETAIL PANEL (right slide-in over map)
+    ═══════════════════════════════════════════════════════════ */
+    #detail-panel {
+      position: absolute;
+      top: 0; right: -330px;
+      width: var(--panel-w);
+      height: 100%;
+      background: var(--bg-2);
+      border-left: 1px solid var(--border);
+      box-shadow: -6px 0 32px rgba(0,0,0,0.5);
+      z-index: 800;
+      display: flex;
+      flex-direction: column;
+      transition: right 0.22s cubic-bezier(0.4,0,0.2,1);
+      overflow: hidden;
+    }
+    #detail-panel.open { right: 0; }
+
+    .panel-hd {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .panel-plant-id {
+      font-family: var(--mono);
+      font-size: 20px;
+      font-weight: 600;
+      color: var(--green);
+      line-height: 1;
+    }
+    .panel-meta {
+      font-size: 11px;
+      color: var(--text-2);
+      margin-top: 3px;
+    }
+    .panel-close {
+      margin-left: auto;
+      flex-shrink: 0;
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text-2);
+      font-size: 14px;
+      cursor: pointer;
+      border-radius: var(--r);
+      padding: 3px 8px;
+      transition: all var(--t);
+    }
+    .panel-close:hover { background: var(--bg-4); color: var(--text); border-color: var(--border-h); }
+
+    .panel-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    /* Detail sections */
+    .dsec {
+      background: var(--bg-3);
+      border: 1px solid var(--border);
+      border-radius: var(--r);
+      padding: 10px 11px;
+    }
+    .dsec-title {
+      font-size: 9px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: var(--text-3);
+      margin-bottom: 9px;
+    }
+    .drow {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      padding: 2px 0;
+    }
+    .dk { font-size: 11px; color: var(--text-2); }
+    .dv { font-family: var(--mono); font-size: 11px; color: var(--text); }
+
+    /* Crown size bar */
+    .bar-bg {
+      height: 5px;
+      background: var(--bg-4);
+      border-radius: 3px;
+      overflow: hidden;
+      margin-top: 7px;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 3px;
+      transition: width 0.4s ease;
+    }
+    .bar-green  { background: linear-gradient(90deg, var(--green-d), var(--green)); }
+    .bar-blue   { background: linear-gradient(90deg, #1d4ed8, var(--blue)); }
+    .bar-amber  { background: linear-gradient(90deg, #b45309, var(--amber)); }
+    .bar-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 9px;
+      color: var(--text-3);
+      margin-top: 3px;
+      font-family: var(--mono);
+    }
+
+    /* Crown class badge */
+    .cls-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 20px;
+      font-size: 10px;
+      font-weight: 700;
+    }
+    .cls-small  { background: var(--blue-g);  color: var(--blue);  border: 1px solid var(--blue-b); }
+    .cls-medium { background: var(--green-g); color: var(--green); border: 1px solid var(--green-b); }
+    .cls-large  { background: var(--amber-g); color: var(--amber); border: 1px solid var(--amber-b); }
+
+    /* Coordinate grid */
+    .coord-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+      margin-top: 6px;
+    }
+    .coord-box {
+      background: var(--bg-4);
+      border-radius: var(--r);
+      padding: 7px 8px;
+    }
+    .coord-axis { font-size: 9px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-3); margin-bottom: 2px; }
+    .coord-val  { font-family: var(--mono); font-size: 14px; font-weight: 500; color: var(--cyan); }
+
+    /* Tile badge */
+    .tile-badge {
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--text-2);
+      background: var(--bg-4);
+      padding: 5px 8px;
+      border-radius: var(--r);
+      word-break: break-all;
+      margin-top: 4px;
+    }
+
+    /* Zoom button */
+    .btn-zoom {
+      width: 100%;
+      padding: 9px;
+      border-radius: var(--r);
+      border: 1px solid var(--green-b);
+      background: var(--green-g);
+      color: var(--green);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      transition: all var(--t);
+    }
+    .btn-zoom:hover {
+      background: rgba(74,222,128,0.2);
+      box-shadow: 0 0 16px rgba(74,222,128,0.12);
+    }
+
+    /* ═══════════════════════════════════════════════════════════
+       EMPTY STATE
+    ═══════════════════════════════════════════════════════════ */
+    #empty-state {
+      display: none;
+      position: absolute;
+      inset: 0;
+      background: var(--bg-0);
+      z-index: 500;
+      align-items: center;
+      justify-content: center;
+    }
+    #empty-state.show { display: flex; }
+
+    .empty-box {
+      background: var(--bg-2);
+      border: 1px solid var(--border);
+      border-radius: var(--r-lg);
+      padding: 36px 44px;
+      text-align: center;
+      max-width: 400px;
+    }
+    .empty-icon  { font-size: 52px; margin-bottom: 14px; }
+    .empty-title { font-size: 18px; font-weight: 700; margin-bottom: 8px; }
+    .empty-sub   { font-size: 12px; color: var(--text-2); line-height: 1.7; }
+    .empty-cmd   {
+      margin-top: 18px;
+      padding: 10px 16px;
+      background: var(--bg-3);
+      border-radius: var(--r);
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--green);
+      border: 1px solid var(--green-b);
+    }
+
+    /* ═══════════════════════════════════════════════════════════
+       LOADING OVERLAY
+    ═══════════════════════════════════════════════════════════ */
+    #loading {
+      position: fixed;
+      inset: 0;
+      background: var(--bg-0);
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      transition: opacity 0.4s ease;
+    }
+    #loading.gone { opacity: 0; pointer-events: none; }
+
+    .ld-icon  { font-size: 52px; animation: ld-pulse 1.8s ease-in-out infinite; }
+    .ld-title { font-size: 21px; font-weight: 700; }
+    .ld-sub   { font-size: 12px; font-family: var(--mono); color: var(--text-2); min-height: 18px; }
+
+    .ld-bar-wrap {
+      width: 200px; height: 3px;
+      background: var(--bg-3);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .ld-bar {
+      height: 100%;
+      background: linear-gradient(90deg, var(--green-d), var(--green), var(--cyan));
+      background-size: 200% 100%;
+      animation: ld-shimmer 1.4s linear infinite;
+      width: 55%;
+      border-radius: 2px;
+    }
+
+    @keyframes ld-pulse {
+      0%,100% { transform: scale(1);    opacity: 1;  }
+      50%      { transform: scale(1.08); opacity: 0.7; }
+    }
+    @keyframes ld-shimmer {
+      0%   { background-position: 200% 0; }
+      100% { background-position: -200% 0; }
+    }
+
+    /* ═══════════════════════════════════════════════════════════
+       COORDINATE HUD (bottom-left of map)
+    ═══════════════════════════════════════════════════════════ */
+    #coord-hud {
+      background: rgba(7,11,16,0.82);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: var(--r);
+      padding: 5px 10px;
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--text-2);
+      line-height: 1.8;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    /* ═══════════════════════════════════════════════════════════
+       LEAFLET OVERRIDES
+    ═══════════════════════════════════════════════════════════ */
+    .leaflet-container { background: var(--bg-0) !important; }
+
+    .leaflet-control-zoom {
+      border: 1px solid var(--border) !important;
+      border-radius: var(--r) !important;
+      overflow: hidden;
+      box-shadow: var(--shadow) !important;
+    }
+    .leaflet-control-zoom a {
+      background: var(--bg-2) !important;
+      color: var(--text) !important;
+      border-bottom: 1px solid var(--border) !important;
+      width: 28px !important;
+      height: 28px !important;
+      line-height: 28px !important;
+      font-size: 16px !important;
+      transition: background var(--t) !important;
+    }
+    .leaflet-control-zoom a:hover { background: var(--bg-4) !important; }
+    .leaflet-control-zoom-out { border-bottom: none !important; }
+
+    .leaflet-interactive { cursor: pointer !important; }
+  </style>
+</head>
+
+<body>
+<div id="app">
+
+  <!-- ══════════════════════════════ NAVBAR ══ -->
+  <nav id="navbar">
+    <span class="nav-logo">🌱</span>
+    <span class="nav-title">SAM2 <em>Farm Intel</em></span>
+
+    <div class="nav-sep"></div>
+
+    <span class="badge badge-green"  id="nav-total">— plants</span>
+    <span class="badge badge-blue"   id="nav-visible">— visible</span>
+    <span class="badge badge-cyan"   id="nav-tiles">—/— tiles</span>
+    <span class="badge badge-amber"  id="nav-selected" style="display:none;">Selected: —</span>
+
+    <div id="nav-hint">Leaflet CRS.Simple · pixel space · click plant for details</div>
+  </nav>
+
+  <!-- ══════════════════════════════ MAIN ════ -->
+  <div id="main">
+
+    <!-- ─── SIDEBAR ─────────────────────────── -->
+    <aside id="sidebar">
+      <div id="sidebar-body">
+
+        <!-- Overview stats -->
+        <div class="card">
+          <div class="card-hd">📊 Farm Overview</div>
+          <div class="card-bd">
+            <div class="stat-grid">
+              <div class="stat-cell">
+                <div class="stat-val" id="ov-total" style="color:var(--green)">—</div>
+                <div class="stat-lbl">Total Plants</div>
+              </div>
+              <div class="stat-cell">
+                <div class="stat-val" id="ov-tiles" style="color:var(--cyan)">—</div>
+                <div class="stat-lbl">Tiles</div>
+              </div>
+              <div class="stat-cell">
+                <div class="stat-val" id="ov-avg" style="color:var(--amber)">—</div>
+                <div class="stat-lbl">Avg Crown px²</div>
+              </div>
+              <div class="stat-cell">
+                <div class="stat-val" id="ov-visible" style="color:var(--blue)">—</div>
+                <div class="stat-lbl">Shown Now</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Search -->
+        <div class="card">
+          <div class="card-hd">🔍 Find Plant</div>
+          <div class="card-bd">
+            <input class="search-inp" id="search-inp"
+                   type="text" placeholder="Plant ID e.g. #1234"
+                   spellcheck="false" autocomplete="off" />
+          </div>
+        </div>
+
+        <!-- Filters -->
+        <div class="card">
+          <div class="card-hd">🎛️ Filters</div>
+          <div class="card-bd" style="display:flex;flex-direction:column;gap:13px;">
+
+            <!-- Crown size range -->
+            <div>
+              <div class="fl-label">
+                Crown Size (px²)
+                <span class="fl-val" id="range-disp">0 – 0</span>
+              </div>
+              <div class="range-wrap">
+                <div class="range-track"></div>
+                <div class="range-fill" id="range-fill"></div>
+                <input type="range" id="rng-min" min="0" max="10000" value="0" />
+                <input type="range" id="rng-max" min="0" max="10000" value="10000" />
+              </div>
+            </div>
+
+            <!-- Size class chips -->
+            <div>
+              <div class="fl-label" style="margin-bottom:6px;">Size Class</div>
+              <div class="chip-row">
+                <button class="chip active-all" data-cls="all">All</button>
+                <button class="chip"            data-cls="small">Small</button>
+                <button class="chip"            data-cls="medium">Medium</button>
+                <button class="chip"            data-cls="large">Large</button>
+              </div>
+            </div>
+
+            <!-- Tile filter -->
+            <div>
+              <div class="fl-label" style="margin-bottom:6px;">Filter by Tile</div>
+              <select class="filter-sel" id="tile-sel">
+                <option value="all">— All Tiles —</option>
+              </select>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- Layer toggles -->
+        <div class="card">
+          <div class="card-hd">👁️ Layers</div>
+          <div class="card-bd" style="display:flex;flex-direction:column;gap:3px;">
+            <div class="toggle-row">
+              <span class="toggle-lbl">Bbox Polygons</span>
+              <label class="toggle">
+                <input type="checkbox" id="tog-poly" checked />
+                <span class="toggle-tk"></span>
+              </label>
+            </div>
+            <div class="toggle-row">
+              <span class="toggle-lbl">Centroid Markers</span>
+              <label class="toggle">
+                <input type="checkbox" id="tog-cent" checked />
+                <span class="toggle-tk"></span>
+              </label>
+            </div>
+            <div class="toggle-row">
+              <span class="toggle-lbl">Farm Tile Images</span>
+              <label class="toggle">
+                <input type="checkbox" id="tog-tiles" checked />
+                <span class="toggle-tk"></span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Legend -->
+        <div class="card">
+          <div class="card-hd">🗺️ Legend</div>
+          <div class="card-bd">
+            <div class="legend-item">
+              <div class="leg-swatch" style="background:rgba(96,165,250,0.3);border:1.5px solid var(--blue);"></div>
+              Small (&lt; 800 px²)
+            </div>
+            <div class="legend-item">
+              <div class="leg-swatch" style="background:rgba(74,222,128,0.3);border:1.5px solid var(--green);"></div>
+              Medium (800–2200 px²)
+            </div>
+            <div class="legend-item">
+              <div class="leg-swatch" style="background:rgba(251,191,36,0.3);border:1.5px solid var(--amber);"></div>
+              Large (&gt; 2200 px²)
+            </div>
+            <div style="height:5px;"></div>
+            <div class="legend-item">
+              <div class="leg-dot" style="background:var(--cyan);"></div>
+              Centroid marker (zoom in)
+            </div>
+            <div class="legend-item">
+              <div class="leg-dot" style="background:var(--orange);"></div>
+              Selected plant
+            </div>
+            <div class="legend-item">
+              <div class="leg-dot" style="background:var(--cyan);border:2px solid rgba(34,211,238,0.5);"></div>
+              Hover highlight
+            </div>
+          </div>
+        </div>
+
+      </div><!-- /sidebar-body -->
+    </aside>
+
+    <!-- ─── MAP + PANELS ───────────────────── -->
+    <div id="map-wrap">
+
+      <!-- Leaflet map -->
+      <div id="map"></div>
+
+      <!-- Empty state -->
+      <div id="empty-state">
+        <div class="empty-box">
+          <div class="empty-icon">🌾</div>
+          <div class="empty-title">No plant data found</div>
+          <div class="empty-sub">
+            plants.geojson is empty or missing.<br />
+            Generate it from your COCO annotations first:
+          </div>
+          <div class="empty-cmd">python generate_geojson.py</div>
+        </div>
+      </div>
+
+      <!-- Detail panel -->
+      <div id="detail-panel">
+        <div class="panel-hd">
+          <span style="font-size:18px;line-height:1;">🌱</span>
+          <div>
+            <div class="panel-plant-id" id="dp-pid">—</div>
+            <div class="panel-meta" id="dp-meta">—</div>
+          </div>
+          <button class="panel-close" id="panel-close">✕</button>
+        </div>
+
+        <div class="panel-body">
+
+          <!-- Crown metrics -->
+          <div class="dsec">
+            <div class="dsec-title">Crown Metrics</div>
+            <div class="drow">
+              <span class="dk">Area</span>
+              <span class="dv" id="dp-area">—</span>
+            </div>
+            <div class="drow">
+              <span class="dk">Diameter (approx.)</span>
+              <span class="dv" id="dp-diam">—</span>
+            </div>
+            <div class="drow">
+              <span class="dk">Size class</span>
+              <span class="dv" id="dp-cls">—</span>
+            </div>
+            <div class="bar-bg">
+              <div class="bar-fill" id="dp-bar" style="width:0%"></div>
+            </div>
+            <div class="bar-labels">
+              <span>0</span>
+              <span id="dp-bar-max">—</span>
+            </div>
+          </div>
+
+          <!-- Health score (shown only when available) -->
+          <div class="dsec" id="dp-health-sec" style="display:none;">
+            <div class="dsec-title">Health Data</div>
+            <div class="drow">
+              <span class="dk">Health Score</span>
+              <span class="dv" id="dp-health">—</span>
+            </div>
+          </div>
+
+          <!-- Global position -->
+          <div class="dsec">
+            <div class="dsec-title">Global Position (pixel space)</div>
+            <div class="coord-grid">
+              <div class="coord-box">
+                <div class="coord-axis">X · col</div>
+                <div class="coord-val" id="dp-cx">—</div>
+              </div>
+              <div class="coord-box">
+                <div class="coord-axis">Y · row</div>
+                <div class="coord-val" id="dp-cy">—</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bounding box -->
+          <div class="dsec">
+            <div class="dsec-title">Bounding Box</div>
+            <div class="drow">
+              <span class="dk">Width × Height</span>
+              <span class="dv" id="dp-wh">—</span>
+            </div>
+            <div class="drow">
+              <span class="dk">Global origin</span>
+              <span class="dv" id="dp-origin">—</span>
+            </div>
+            <div class="drow">
+              <span class="dk">Local (in tile)</span>
+              <span class="dv" id="dp-local">—</span>
+            </div>
+          </div>
+
+          <!-- Source tile -->
+          <div class="dsec">
+            <div class="dsec-title">Source Tile</div>
+            <div class="tile-badge" id="dp-tile">—</div>
+            <div class="drow" style="margin-top:8px;">
+              <span class="dk">Image ID</span>
+              <span class="dv" id="dp-imgid">—</span>
+            </div>
+          </div>
+
+          <!-- Zoom action -->
+          <button class="btn-zoom" id="zoom-btn">🔍 Zoom to Plant</button>
+
+        </div><!-- /panel-body -->
+      </div><!-- /detail-panel -->
+
+    </div><!-- /map-wrap -->
+
+  </div><!-- /main -->
+</div><!-- /app -->
+
+<!-- ══════════════════════════ LOADING OVERLAY ══ -->
+<div id="loading">
+  <div class="ld-icon">🌱</div>
+  <div class="ld-title">SAM2 Farm Dashboard</div>
+  <div class="ld-sub" id="ld-sub">Loading plant data…</div>
+  <div class="ld-bar-wrap"><div class="ld-bar"></div></div>
+</div>
+
+<!-- ══════════════════════════ SCRIPTS ══════════ -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<script>
+"use strict";
+
+/*
+ * ════════════════════════════════════════════════════════════════
+ *  COORDINATE SYSTEM NOTES
+ *  ─────────────────────────────────────────────────────────────
+ *  Tiles are named tile_COL_ROW.png where:
+ *    COL = x-pixel of the tile's LEFT  edge in the full mosaic
+ *    ROW = y-pixel of the tile's TOP   edge in the full mosaic
+ *          (y increases downward — standard image convention)
+ *
+ *  Leaflet CRS.Simple uses [lat, lng]:
+ *    lat  = y-axis → positive values are HIGHER on-screen
+ *    lng  = x-axis → positive values are further RIGHT on-screen
+ *
+ *  Mapping from pixel space to Leaflet space:
+ *    lat  = -row_px      (negation flips y so images render right-side up)
+ *    lng  =  col_px
+ *
+ *  So for tile_COL_ROW.png (640×640 px):
+ *    SW corner (bottom-left of tile in pixel space = highest row = lowest lat):
+ *      lat = -(ROW + 640),  lng = COL
+ *    NE corner (top-left of tile in pixel space = lowest row = highest lat):
+ *      lat = -ROW,          lng = COL + 640
+ *    Leaflet bounds: [[-ROW-640, COL], [-ROW, COL+640]]
+ *
+ *  GeoJSON coordinates: [longitude, latitude] = [col_px, -row_px]
+ *  Centroid marker:     L.latLng(-centroid_y, centroid_x)
+ * ════════════════════════════════════════════════════════════════
+ */
+
+const TILE_SIZE = 640;
+
+// ── Application state ─────────────────────────────────────────
+const S = {
+  all:       [],        // all loaded GeoJSON features
+  filtered:  [],        // after active filters applied
+  selected:  null,      // currently selected feature
+  maxArea:   5000,      // for bar chart scaling
+
+  filter: {
+    minArea:    0,
+    maxArea:    Infinity,
+    sizeClass:  "all",
+    tile:       "all",
+    search:     "",
+  },
+};
+
+// ── Map ───────────────────────────────────────────────────────
+const map = L.map("map", {
+  crs:             L.CRS.Simple,
+  minZoom:         -5,
+  maxZoom:         3,
+  zoomControl:     true,
+  attributionControl: false,
+});
+
+// Coordinate HUD in the bottom-left Leaflet control area
+const hudCtrl = L.control({ position: "bottomleft" });
+hudCtrl.onAdd = () => {
+  const el = L.DomUtil.create("div");
+  el.id = "coord-hud";
+  el.innerHTML = "Hover map · col/row coords";
+  return el;
+};
+hudCtrl.addTo(map);
+
+map.on("mousemove", (e) => {
+  const hud = document.getElementById("coord-hud");
+  if (!hud) return;
+  const col = Math.round(e.latlng.lng);
+  const row = Math.round(-e.latlng.lat);
+  hud.innerHTML = `col <b>${col.toLocaleString()}</b> &nbsp; row <b>${row.toLocaleString()}</b>`;
+});
+
+// ── Layers ────────────────────────────────────────────────────
+let polygonLayer   = null;       // L.geoJSON
+let centroidLayer  = null;       // L.layerGroup of CircleMarkers
+const tileReg      = {};         // tile_name → { col, row, bounds, overlay, added }
+
+let showPolys   = true;
+let showCentroids = true;
+let showTiles   = true;
+
+let _selLayer   = null;          // currently selected Leaflet layer
+
+// Per-feature lookup map (id → { feature, layer })
+const featureById = new Map();
+
+// ── Plant colours ─────────────────────────────────────────────
+function plantColor(cls) {
+  if (cls === "small") return "#60a5fa";
+  if (cls === "large") return "#fbbf24";
+  return "#4ade80";
+}
+
+function defaultStyle(f) {
+  const c = plantColor(f.properties.crown_class);
+  return { weight: 1.5, color: c, fillColor: c, fillOpacity: 0.18, opacity: 0.9 };
+}
+
+function hoverStyle() {
+  return { weight: 2.5, color: "#22d3ee", fillColor: "#22d3ee", fillOpacity: 0.35, opacity: 1 };
+}
+
+function selectedStyle() {
+  return { weight: 3, color: "#f97316", fillColor: "#f97316", fillOpacity: 0.45, opacity: 1 };
+}
+
+// ══════════════════════════════════════════════════════════════
+//  TILE MANAGEMENT
+// ══════════════════════════════════════════════════════════════
+// TILE MANAGEMENT
+// ══════════════════════════════════════════════════════════════
+function buildTileRegistry(tilesData) {
+  // tilesData is an array from tiles.json: [{name, col, row}, ...]
+  // This covers ALL tile images in the images/ folder, not just annotated ones.
+  tilesData.forEach(({ name, col, row }) => {
+    if (tileReg[name]) return;  // already registered
+    // Leaflet bounds for this tile:
+    //   SW (bottom-left of tile image): lat = -(row+TILE_SIZE), lng = col
+    //   NE (top-right  of tile image): lat = -row,             lng = col+TILE_SIZE
+    const bounds = [[-row - TILE_SIZE, col], [-row, col + TILE_SIZE]];
+    tileReg[name] = { col, row, bounds, overlay: null, added: false };
+  });
+
+  // Populate tile filter dropdown (only annotated tiles are useful to filter by)
+  const sel = document.getElementById("tile-sel");
+  // Clear existing options except the first "All Tiles" option
+  while (sel.options.length > 1) sel.remove(1);
+  // Only add tiles that have plant features (for the filter dropdown)
+  const annotatedTiles = new Set(S.all.map(f => f.properties.tile));
+  Array.from(annotatedTiles).sort().forEach((name) => {
+    const opt = document.createElement("option");
+    opt.value = name;
+    opt.textContent = name;
+    sel.appendChild(opt);
+  });
+
+  // NOTE: do NOT call updateVisibleTiles() here — map.getBounds() will throw
+  // if fitBounds() hasn't been called yet. Caller must invoke it after fitBounds.
+}
+
+function updateVisibleTiles() {
+  const total = Object.keys(tileReg).length;
+
+  // Guard: map.getBounds() throws if the map view has not been set yet.
+  // This can happen if updateVisibleTiles is called before fitBounds().
+  let vpBounds;
+  try {
+    vpBounds = map.getBounds().pad(0.25);
+  } catch (_) {
+    setNavTiles(0, total);
+    return;
+  }
+
+  if (!showTiles) {
+    Object.values(tileReg).forEach((info) => {
+      if (info.added && info.overlay) { info.overlay.removeFrom(map); info.added = false; }
+    });
+    setNavTiles(0, total);
+    return;
+  }
+
+  // Expand viewport slightly to preload adjacent tiles
+  let loaded = 0;
+
+  Object.entries(tileReg).forEach(([name, info]) => {
+    const tb      = L.latLngBounds(info.bounds);
+    const inView  = vpBounds.overlaps(tb);
+
+    if (inView && !info.added) {
+      if (!info.overlay) {
+        info.overlay = L.imageOverlay(`images/${name}`, info.bounds, { opacity: 1, zIndex: 1 });
+      }
+      info.overlay.addTo(map);
+      info.added = true;
+    } else if (!inView && info.added) {
+      info.overlay.removeFrom(map);
+      info.added = false;
+    }
+
+    if (info.added) loaded++;
+  });
+
+  setNavTiles(loaded, total);
+}
+
+map.on("moveend zoomend", updateVisibleTiles);
+
+// ══════════════════════════════════════════════════════════════
+//  POLYGON LAYER
+// ══════════════════════════════════════════════════════════════
+function rebuildPolygons() {
+  if (!polygonLayer) {
+    polygonLayer = L.geoJSON(null, {
+      style: defaultStyle,
+      onEachFeature(feature, layer) {
+        featureById.set(feature.properties.id, { feature, layer });
+        layer.on({
+          mouseover() {
+            if (layer !== _selLayer) layer.setStyle(hoverStyle());
+            layer.bringToFront();
+          },
+          mouseout() {
+            if (layer !== _selLayer) layer.setStyle(defaultStyle(feature));
+          },
+          click(e) {
+            L.DomEvent.stopPropagation(e);
+            selectPlant(feature, layer);
+          },
+        });
+      },
+    });
+    polygonLayer.addTo(map);
+  } else {
+    polygonLayer.clearLayers();
+    featureById.clear();
+  }
+
+  if (showPolys && S.filtered.length > 0) {
+    polygonLayer.addData({ type: "FeatureCollection", features: S.filtered });
+    polygonLayer.bringToFront();
+  }
+
+  const vis = S.filtered.length;
+  document.getElementById("nav-visible").textContent = `${vis.toLocaleString()} visible`;
+  document.getElementById("ov-visible").textContent  = vis.toLocaleString();
+}
+
+// ══════════════════════════════════════════════════════════════
+//  CENTROID LAYER
+//  Only rendered at zoom ≥ 0 and capped at 600 markers for performance
+// ══════════════════════════════════════════════════════════════
+function rebuildCentroids() {
+  if (!centroidLayer) {
+    centroidLayer = L.layerGroup();
+    centroidLayer.addTo(map);
+  } else {
+    centroidLayer.clearLayers();
+  }
+
+  if (!showCentroids || map.getZoom() < 0) return;
+
+  const vpBounds = map.getBounds().pad(0.05);
+  let count = 0;
+
+  for (const f of S.filtered) {
+    const p   = f.properties;
+    const lat = -p.centroid_y;
+    const lng =  p.centroid_x;
+
+    if (!vpBounds.contains([lat, lng])) continue;
+
+    const col = plantColor(p.crown_class);
+    const cm  = L.circleMarker([lat, lng], {
+      radius:      3.5,
+      color:       "#070b10",
+      weight:      1,
+      fillColor:   col,
+      fillOpacity: 0.95,
+    });
+
+    cm.on("click", (e) => {
+      L.DomEvent.stopPropagation(e);
+      // Find the matching polygon layer via featureById
+      const entry = featureById.get(p.id);
+      if (entry) selectPlant(entry.feature, entry.layer);
+    });
+
+    centroidLayer.addLayer(cm);
+    if (++count >= 600) break;
+  }
+}
+
+map.on("zoomend moveend", () => {
+  if (showCentroids) rebuildCentroids();
+});
+
+// ══════════════════════════════════════════════════════════════
+//  FILTER ENGINE
+// ══════════════════════════════════════════════════════════════
+function applyFilters() {
+  const { minArea, maxArea, sizeClass, tile, search } = S.filter;
+
+  S.filtered = S.all.filter((f) => {
+    const p = f.properties;
+    if (p.crown_size < minArea) return false;
+    if (p.crown_size > maxArea) return false;
+    if (sizeClass !== "all" && p.crown_class !== sizeClass) return false;
+    if (tile      !== "all" && p.tile         !== tile)      return false;
+    if (search && !String(p.id).includes(search.replace("#", ""))) return false;
+    return true;
+  });
+
+  rebuildPolygons();
+  rebuildCentroids();
+}
+
+// ══════════════════════════════════════════════════════════════
+//  PLANT SELECTION
+// ══════════════════════════════════════════════════════════════
+function selectPlant(feature, layer) {
+  // Reset previous selection
+  if (_selLayer && _selLayer !== layer) {
+    _selLayer.setStyle(defaultStyle(_selLayer.feature));
+  }
+  _selLayer    = layer;
+  S.selected   = feature;
+
+  layer.setStyle(selectedStyle());
+  layer.bringToFront();
+
+  fillDetailPanel(feature);
+  openDetailPanel();
+
+  const p = feature.properties;
+  document.getElementById("nav-selected").style.display = "";
+  document.getElementById("nav-selected").textContent   = `Selected: ${p.plant_id}`;
+}
+
+function fillDetailPanel(f) {
+  const p = f.properties;
+
+  document.getElementById("dp-pid").textContent  = p.plant_id || `#${p.id}`;
+  document.getElementById("dp-meta").textContent =
+    `${p.category || "plant"} · ${p.tile}`;
+
+  // Crown metrics
+  document.getElementById("dp-area").textContent =
+    `${(p.crown_size || 0).toLocaleString(undefined, { maximumFractionDigits: 1 })} px²`;
+  document.getElementById("dp-diam").textContent = `${(p.crown_diam || 0).toFixed(1)} px`;
+
+  // Crown class badge
+  const cls     = p.crown_class || "medium";
+  const clsLbl  = { small: "🔵 Small", medium: "🟢 Medium", large: "🟡 Large" };
+  document.getElementById("dp-cls").innerHTML =
+    `<span class="cls-badge cls-${cls}">${clsLbl[cls]}</span>`;
+
+  // Bar
+  const barPct  = Math.min(100, ((p.crown_size || 0) / (S.maxArea || 5000)) * 100);
+  const bar     = document.getElementById("dp-bar");
+  bar.style.width = barPct + "%";
+  bar.className   = `bar-fill ${cls === "small" ? "bar-blue" : cls === "large" ? "bar-amber" : "bar-green"}`;
+  document.getElementById("dp-bar-max").textContent =
+    (S.maxArea || 0).toFixed(0) + " px²";
+
+  // Health
+  const hs = document.getElementById("dp-health-sec");
+  if (p.health_score !== null && p.health_score !== undefined) {
+    hs.style.display = "";
+    document.getElementById("dp-health").textContent = p.health_score.toFixed(2);
+  } else {
+    hs.style.display = "none";
+  }
+
+  // Position
+  document.getElementById("dp-cx").textContent = (p.centroid_x || 0).toFixed(0);
+  document.getElementById("dp-cy").textContent = (p.centroid_y || 0).toFixed(0);
+
+  // BBox
+  document.getElementById("dp-wh").textContent =
+    `${(p.bbox_w || 0).toFixed(1)} × ${(p.bbox_h || 0).toFixed(1)} px`;
+  document.getElementById("dp-origin").textContent =
+    `(${(p.bbox_x || 0).toFixed(0)}, ${(p.bbox_y || 0).toFixed(0)})`;
+  const bl = p.bbox_local || [];
+  document.getElementById("dp-local").textContent =
+    bl.length === 4 ? `(${bl[0].toFixed(0)}, ${bl[1].toFixed(0)})` : "—";
+
+  // Tile
+  document.getElementById("dp-tile").textContent  = p.tile || "—";
+  document.getElementById("dp-imgid").textContent = p.image_id ?? "—";
+}
+
+function openDetailPanel() {
+  document.getElementById("detail-panel").classList.add("open");
+}
+
+function closeDetailPanel() {
+  document.getElementById("detail-panel").classList.remove("open");
+  document.getElementById("nav-selected").style.display = "none";
+  if (_selLayer) {
+    _selLayer.setStyle(defaultStyle(_selLayer.feature));
+    _selLayer = null;
+  }
+  S.selected = null;
+}
+
+document.getElementById("panel-close").addEventListener("click", closeDetailPanel);
+map.on("click", () => { if (S.selected) closeDetailPanel(); });
+
+// ══════════════════════════════════════════════════════════════
+//  ZOOM TO PLANT
+// ══════════════════════════════════════════════════════════════
+document.getElementById("zoom-btn").addEventListener("click", () => {
+  const f = S.selected;
+  if (!f) return;
+  const p  = f.properties;
+  // Convert global bbox to Leaflet bounds ([lat,lng] = [-row, col])
+  const sw = [-(p.bbox_y + p.bbox_h), p.bbox_x      ];   // bottom-left
+  const ne = [ -p.bbox_y,             p.bbox_x + p.bbox_w]; // top-right
+  map.fitBounds([sw, ne], { padding: [80, 80], maxZoom: 2, animate: true });
+});
+
+// ══════════════════════════════════════════════════════════════
+//  DUAL RANGE SLIDER
+// ══════════════════════════════════════════════════════════════
+const rngMin  = document.getElementById("rng-min");
+const rngMax  = document.getElementById("rng-max");
+const rngFill = document.getElementById("range-fill");
+const rngDisp = document.getElementById("range-disp");
+
+function updateRangeUI() {
+  const lo  = +rngMin.value;
+  const hi  = +rngMax.value;
+  const max = +rngMax.max || 1;
+  rngFill.style.left  = (lo / max * 100) + "%";
+  rngFill.style.width = ((hi - lo) / max * 100) + "%";
+  rngDisp.textContent = `${lo.toLocaleString()} – ${hi.toLocaleString()}`;
+}
+
+rngMin.addEventListener("input", () => {
+  if (+rngMin.value > +rngMax.value) rngMin.value = rngMax.value;
+  S.filter.minArea = +rngMin.value;
+  updateRangeUI();
+  applyFilters();
+});
+
+rngMax.addEventListener("input", () => {
+  if (+rngMax.value < +rngMin.value) rngMax.value = rngMin.value;
+  S.filter.maxArea = +rngMax.value;
+  updateRangeUI();
+  applyFilters();
+});
+
+// ══════════════════════════════════════════════════════════════
+//  SIZE-CLASS CHIPS
+// ══════════════════════════════════════════════════════════════
+document.querySelectorAll(".chip").forEach((chip) => {
+  chip.addEventListener("click", () => {
+    document.querySelectorAll(".chip").forEach((c) => (c.className = "chip"));
+    const cls = chip.dataset.cls;
+    chip.classList.add(`active-${cls}`);
+    S.filter.sizeClass = cls;
+    applyFilters();
+  });
+});
+
+// ══════════════════════════════════════════════════════════════
+//  TILE FILTER
+// ══════════════════════════════════════════════════════════════
+document.getElementById("tile-sel").addEventListener("change", (e) => {
+  S.filter.tile = e.target.value;
+  applyFilters();
+});
+
+// ══════════════════════════════════════════════════════════════
+//  SEARCH
+// ══════════════════════════════════════════════════════════════
+let searchTimer;
+document.getElementById("search-inp").addEventListener("input", (e) => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    S.filter.search = e.target.value.trim();
+    applyFilters();
+    // Auto-zoom to single result
+    if (S.filtered.length === 1) {
+      const p = S.filtered[0].properties;
+      map.setView([-p.centroid_y, p.centroid_x], 1, { animate: true });
+    }
+  }, 280);
+});
+
+// ══════════════════════════════════════════════════════════════
+//  LAYER TOGGLES
+// ══════════════════════════════════════════════════════════════
+document.getElementById("tog-poly").addEventListener("change", (e) => {
+  showPolys = e.target.checked;
+  rebuildPolygons();
+});
+document.getElementById("tog-cent").addEventListener("change", (e) => {
+  showCentroids = e.target.checked;
+  rebuildCentroids();
+});
+document.getElementById("tog-tiles").addEventListener("change", (e) => {
+  showTiles = e.target.checked;
+  updateVisibleTiles();
+});
+
+// ══════════════════════════════════════════════════════════════
+//  HELPERS
+// ══════════════════════════════════════════════════════════════
+function setLdSub(msg)   { document.getElementById("ld-sub").textContent = msg; }
+function setNavTiles(l, t) { document.getElementById("nav-tiles").textContent = `${l}/${t} tiles`; }
+
+function hideLd() {
+  return new Promise((res) => {
+    const el = document.getElementById("loading");
+    el.classList.add("gone");
+    el.addEventListener("transitionend", res, { once: true });
+  });
+}
+
+// ══════════════════════════════════════════════════════════════
+//  DATA LOADING
+// ══════════════════════════════════════════════════════════════
+async function loadData() {
+  try {
+    // Fetch plants.geojson and tiles.json in parallel
+    setLdSub("Fetching plant data and tile list…");
+    const [geoRes, tilesRes] = await Promise.all([
+      fetch("plants.geojson"),
+      fetch("tiles.json"),
+    ]);
+
+    if (!geoRes.ok)   throw new Error(`plants.geojson: HTTP ${geoRes.status}`);
+
+    setLdSub("Parsing plant data…");
+    const data = await geoRes.json();
+    const features = data.features || [];
+
+    // tiles.json might not exist yet (first run before generate_geojson.py)
+    let tilesData = [];
+    if (tilesRes.ok) {
+      tilesData = await tilesRes.json();
+    }
+
+    if (features.length === 0 && tilesData.length === 0) {
+      await hideLd();
+      document.getElementById("empty-state").classList.add("show");
+      return;
+    }
+
+    setLdSub("Computing statistics…");
+
+    // Stats pass over plant features
+    let totalArea = 0, maxArea = 0;
+    const tileSet = new Set();
+
+    features.forEach((f) => {
+      const a = f.properties.crown_size || 0;
+      totalArea += a;
+      if (a > maxArea) maxArea = a;
+      tileSet.add(f.properties.tile);
+    });
+
+    S.all      = features;
+    S.filtered = features;
+    S.maxArea  = maxArea;
+
+    // Configure range slider to match actual data range
+    const sliderMax = Math.ceil(maxArea / 50) * 50 || 5000;
+    rngMin.max   = sliderMax;
+    rngMax.max   = sliderMax;
+    rngMax.value = sliderMax;
+    S.filter.maxArea = sliderMax;
+    updateRangeUI();
+
+    // Nav stats
+    const avg = features.length ? totalArea / features.length : 0;
+    const totalTiles = tilesData.length || tileSet.size;
+    document.getElementById("nav-total").textContent = `${features.length.toLocaleString()} plants`;
+    document.getElementById("ov-total").textContent  = features.length.toLocaleString();
+    document.getElementById("ov-tiles").textContent  = totalTiles;
+    document.getElementById("ov-avg").textContent    = avg.toFixed(0);
+
+    // Build tile registry from ALL tiles (not just annotated ones)
+    setLdSub(`Building tile registry… (${totalTiles} tiles)`);
+    buildTileRegistry(tilesData.length ? tilesData : [
+      // Fallback: derive from annotation features if tiles.json is missing
+      ...new Map(features.map(f => {
+        const m = f.properties.tile.match(/tile_(\d+)_(\d+)\.png/);
+        return m ? [f.properties.tile, { name: f.properties.tile, col: +m[1], row: +m[2] }] : null;
+      }).filter(Boolean)).values()
+    ]);
+
+    // Fit map bounds to the FULL tile mosaic extent (all tiles, not just annotated)
+    setLdSub("Computing map extent…");
+    const source = tilesData.length ? tilesData : Object.values(tileReg);
+    let minLng = Infinity, maxLng = -Infinity;
+    let minLat = Infinity, maxLat = -Infinity;
+    source.forEach(({ col, row }) => {
+      const lat1 = -row;
+      const lat2 = -(row + TILE_SIZE);
+      const lng1 =  col;
+      const lng2 =  col + TILE_SIZE;
+      if (lng1 < minLng) minLng = lng1;
+      if (lng2 > maxLng) maxLng = lng2;
+      if (lat1 > maxLat) maxLat = lat1;
+      if (lat2 < minLat) minLat = lat2;
+    });
+    map.fitBounds([[minLat, minLng], [maxLat, maxLng]], { padding: [16, 16] });
+
+    // Now that map bounds are set, load the visible tiles
+    updateVisibleTiles();
+
+    setLdSub("Rendering polygons…");
+    applyFilters();
+
+    await hideLd();
+
+  } catch (err) {
+    console.error("Dashboard load error:", err);
+    setLdSub("Error: " + err.message);
+    setTimeout(async () => {
+      await hideLd();
+      document.getElementById("empty-state").classList.add("show");
+    }, 3000);
+  }
+}
+
+// ── KICK OFF ──────────────────────────────────────────────────
+loadData();
+</script>
+
+</body>
+</html>
